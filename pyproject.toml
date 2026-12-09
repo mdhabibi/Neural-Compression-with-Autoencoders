@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sciencodec"
+version = "0.1.0"
+description = "Error-bounded learned compression for scientific floating-point data"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+dependencies = ["numpy", "torch>=2.0", "compressai>=1.2", "zstandard"]
+
+[project.optional-dependencies]
+baselines = ["pysz", "zfpy"]
+dev = ["pytest"]
+
+[project.scripts]
+sciencodec = "sciencodec.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
