@@ -88,6 +88,31 @@ while SZ3 uses prediction plus Huffman coding.
 - [ ] Cross-platform determinism of the decoder, which the bound depends on
 - [ ] Web demo
 
+## Autoencoder image compression (`neural_compression`)
+
+A PyTorch port of the original DataCompressNet autoencoders, plus a
+high-resolution version for storing and streaming images as compact codes.
+
+- `EMNISTAutoencoder(variant=1..4)`: the original Keras models 01-04, layer for
+  layer (494,112 encoder / 543,489 decoder parameters, matching the Keras summaries).
+- `ConvAutoencoder`: the same design with a convolutional bottleneck, so it works
+  on images of any size. `stages` sets the downsampling (2^stages per side) and
+  `latent_channels` sets the code depth.
+
+```bash
+# original models on EMNIST (folder with emnist-balanced-*.gz)
+python -m neural_compression.train emnist --root data/emnist --variant 1
+
+# high-resolution model on a folder of PNGs (e.g. DIV2K)
+python -m neural_compression.train images --folder data/DIV2K_valid_HR --stages 4 --latent-channels 8
+
+# store / stream
+ncae encode photo.png -m checkpoints/conv_s4_c8.pt     # -> photo.ncae
+ncae decode photo.ncae -m checkpoints/conv_s4_c8.pt    # -> photo.png
+```
+
+Training uses CUDA or Apple Silicon (MPS) when available.
+
 ## History
 
 [`legacy-keras-emnist/`](legacy-keras-emnist/README.md) holds the original 2023 project (DataCompressNet): Keras

@@ -9,7 +9,7 @@ description = "Error-bounded learned compression for scientific floating-point d
 readme = "README.md"
 requires-python = ">=3.10"
 license = {text = "MIT"}
-dependencies = ["numpy", "torch>=2.0", "compressai>=1.2", "zstandard"]
+dependencies = ["numpy", "torch>=2.0", "pillow", "compressai>=1.2", "zstandard"]
 
 [project.optional-dependencies]
 baselines = ["pysz", "zfpy"]
@@ -17,6 +17,7 @@ dev = ["pytest"]
 
 [project.scripts]
 sciencodec = "sciencodec.cli:main"
+ncae = "neural_compression.codec:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

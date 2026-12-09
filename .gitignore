@@ -7,3 +7,4 @@ checkpoints/
 results/
 *.scz
 .DS_Store
+logs/
