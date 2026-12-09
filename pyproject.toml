@@ -19,6 +19,7 @@ dev = ["pytest"]
 [project.scripts]
 sciencodec = "sciencodec.cli:main"
 ncae = "neural_compression.codec:main"
+ncae-compare = "neural_compression.compare:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -61,3 +61,24 @@ def test_tracker_disabled_is_noop(tmp_path):
     with t.run("r", {"a": 1}):
         t.metrics({"m": 1.0}, step=1)
         t.artifact(tmp_path / "missing")
+
+
+def test_compare_against_jpeg(tmp_path):
+    from PIL import Image
+
+    from neural_compression.compare import compare
+    m = ConvAutoencoder(latent_channels=4, stages=3, width=16).eval()
+    arr = (torch.rand(96, 80, 3) * 255).byte().numpy()
+    Image.fromarray(arr).save(tmp_path / "x.png")
+    r = compare(m, tmp_path / "x.png", crop=32, save_dir=tmp_path / "out")
+    assert r["jpeg"]["bytes"] > 0 and r["autoencoder"]["bytes"] > 0
+    assert (tmp_path / "out" / "x_orig_ae_jpeg.png").exists()
+
+
+def test_fixed_validation_patches_are_stable(tmp_path):
+    from PIL import Image
+
+    from neural_compression.data import ImagePatches
+    Image.fromarray((torch.rand(200, 200, 3) * 255).byte().numpy()).save(tmp_path / "a.png")
+    ds = ImagePatches(tmp_path, patch=64, n_samples=5, fixed=True)
+    assert torch.equal(ds[2][0], ds[2][0])

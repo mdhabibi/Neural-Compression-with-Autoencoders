@@ -84,13 +84,15 @@ def main() -> None:
     h.add_argument("--latent-channels", type=int, default=8)
     h.add_argument("--stages", type=int, default=4)
     h.add_argument("--patch", type=int, default=128)
-    h.add_argument("--epochs", type=int, default=20)
+    h.add_argument("--epochs", type=int, default=60)
+    h.add_argument("--patches-per-epoch", type=int, default=16_000)
+    h.add_argument("--val-fraction", type=float, default=0.2)
     h.add_argument("--batch", type=int, default=16)
     e.add_argument("--lr", type=float, default=1e-3)
     h.add_argument("--lr", type=float, default=1e-3)
     for s in (e, h):
         s.add_argument("--out", type=Path)
-        s.add_argument("--patience", type=int, default=3)
+        s.add_argument("--patience", type=int, default=3 if s is e else 8)
         # Without warmup, the Dense(32)+ReLU bottleneck of the EMNIST models often
         # dies in the first ~100 steps at lr 1e-3 and the model outputs blank images.
         s.add_argument("--warmup-steps", type=int, default=500)
@@ -113,9 +115,9 @@ def main() -> None:
                 a.epochs, a.batch, a.lr, out, a.patience, dev, tracker, a.warmup_steps)
     else:
         files = sorted(x for x in Path(a.folder).iterdir() if x.suffix.lower() == ".png")
-        cut = max(1, len(files) // 10)
-        train = ImagePatches(a.folder, a.patch, 4000, files=files[cut:])
-        val = ImagePatches(a.folder, a.patch, 400, files=files[:cut], seed=1)
+        cut = max(1, int(len(files) * a.val_fraction))
+        train = ImagePatches(a.folder, a.patch, a.patches_per_epoch, files=files[cut:])
+        val = ImagePatches(a.folder, a.patch, 1000, files=files[:cut], seed=1, fixed=True)
         model = ConvAutoencoder(latent_channels=a.latent_channels, stages=a.stages)
         model.config = {"kind": "conv", "latent_channels": a.latent_channels, "stages": a.stages}
         out = a.out or Path(f"checkpoints/conv_s{a.stages}_c{a.latent_channels}.pt")

@@ -113,6 +113,17 @@ ncae decode photo.ncae -m checkpoints/conv_s4_c8.pt    # -> photo.png
 
 Training uses CUDA or Apple Silicon (MPS) when available.
 
+### Is it better than JPEG?
+
+`ncae-compare` encodes each image with the model, then finds the highest JPEG
+quality that fits in the same number of bytes, and reports size, bits per pixel,
+PSNR and SSIM for both. It also saves a centre crop of
+original | autoencoder | JPEG side by side.
+
+```bash
+ncae-compare data/DIV2K_valid_HR -m checkpoints/conv_s4_c8.pt   # -> results/compare.json, results/compare/*.png
+```
+
 ### Experiment tracking (MLflow)
 
 With `pip install -e ".[tracking]"`, every training run is logged to MLflow:

@@ -35,22 +35,30 @@ class ImagePatches(Dataset):
     """Random crops from a folder of images (all loaded into memory once)."""
 
     def __init__(self, folder: str | Path, patch: int = 128, n_samples: int = 20_000,
-                 files: list[Path] | None = None, seed: int = 0):
+                 files: list[Path] | None = None, seed: int = 0, fixed: bool = False):
         files = files or sorted(p for p in Path(folder).iterdir()
                                 if p.suffix.lower() in {".png", ".jpg", ".jpeg"})
         self.images = [load_image(p) for p in files]
         self.patch, self.n = patch, n_samples
         self.rng = np.random.default_rng(seed)
+        # fixed=True draws the crops once, so validation scores are comparable
+        # across epochs instead of changing with every random draw.
+        self.fixed = [self._crop(augment=False) for _ in range(n_samples)] if fixed else None
 
     def __len__(self) -> int:
         return self.n
 
     def __getitem__(self, idx: int):
+        if self.fixed is not None:
+            return (self.fixed[idx],)
+        return (self._crop(),)
+
+    def _crop(self, augment: bool = True) -> torch.Tensor:
         img = self.images[self.rng.integers(len(self.images))]
         _, h, w = img.shape
         i = self.rng.integers(0, h - self.patch + 1)
         j = self.rng.integers(0, w - self.patch + 1)
         crop = img[:, i:i + self.patch, j:j + self.patch]
-        if self.rng.random() < 0.5:
+        if augment and self.rng.random() < 0.5:
             crop = crop.flip(-1)
-        return (crop,)
+        return crop
