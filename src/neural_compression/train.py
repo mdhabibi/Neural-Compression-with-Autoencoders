@@ -16,18 +16,22 @@ from .tracking import Tracker
 
 def fit(model: torch.nn.Module, train: Dataset, val: Dataset, epochs: int, batch: int,
         lr: float, out: Path, patience: int = 3, device: str = "cpu",
-        tracker: Tracker | None = None) -> dict:
+        tracker: Tracker | None = None, warmup_steps: int = 0) -> dict:
     model.to(device)
     opt = torch.optim.Adam(model.parameters(), lr=lr)
     sched = torch.optim.lr_scheduler.ReduceLROnPlateau(opt, factor=0.5, patience=1)
     tl = DataLoader(train, batch_size=batch, shuffle=True)
     vl = DataLoader(val, batch_size=batch)
-    history, best, bad = [], float("inf"), 0
+    history, best, bad, step = [], float("inf"), 0, 0
     for epoch in range(1, epochs + 1):
         model.train()
         tot = n = 0
         for (x,) in tl:
             x = x.to(device)
+            if step < warmup_steps:
+                # Linear warmup: large early updates can kill the ReLU bottleneck.
+                opt.param_groups[0]["lr"] = lr * (step + 1) / warmup_steps
+            step += 1
             loss = torch.mean((model(x) - x) ** 2)
             opt.zero_grad()
             loss.backward()
@@ -82,13 +86,14 @@ def main() -> None:
     h.add_argument("--patch", type=int, default=128)
     h.add_argument("--epochs", type=int, default=20)
     h.add_argument("--batch", type=int, default=16)
-    # 1e-4 for EMNIST: at the Keras default of 1e-3 most of the 32 ReLU bottleneck
-    # units die within the first steps in PyTorch and the model collapses.
-    e.add_argument("--lr", type=float, default=1e-4)
+    e.add_argument("--lr", type=float, default=1e-3)
     h.add_argument("--lr", type=float, default=1e-3)
     for s in (e, h):
         s.add_argument("--out", type=Path)
         s.add_argument("--patience", type=int, default=3)
+        # Without warmup, the Dense(32)+ReLU bottleneck of the EMNIST models often
+        # dies in the first ~100 steps at lr 1e-3 and the model outputs blank images.
+        s.add_argument("--warmup-steps", type=int, default=500)
         s.add_argument("--no-mlflow", action="store_true", help="disable MLflow tracking")
         s.add_argument("--experiment", default=None, help="MLflow experiment name")
         s.add_argument("--tracking-uri", default=None, help="default: sqlite:///mlflow.db")
@@ -105,7 +110,7 @@ def main() -> None:
         out = a.out or Path(f"checkpoints/emnist_model{a.variant:02d}.pt")
         with tracker.run(f"model{a.variant:02d}", params):
             fit(model, emnist(a.root, train=True), emnist(a.root, train=False),
-                a.epochs, a.batch, a.lr, out, a.patience, dev, tracker)
+                a.epochs, a.batch, a.lr, out, a.patience, dev, tracker, a.warmup_steps)
     else:
         files = sorted(x for x in Path(a.folder).iterdir() if x.suffix.lower() == ".png")
         cut = max(1, len(files) // 10)
@@ -116,7 +121,7 @@ def main() -> None:
         out = a.out or Path(f"checkpoints/conv_s{a.stages}_c{a.latent_channels}.pt")
         with tracker.run(f"conv_s{a.stages}_c{a.latent_channels}",
                          params | {"compression_ratio": model.compression_ratio()}):
-            fit(model, train, val, a.epochs, a.batch, a.lr, out, a.patience, dev, tracker)
+            fit(model, train, val, a.epochs, a.batch, a.lr, out, a.patience, dev, tracker, a.warmup_steps)
 
 
 if __name__ == "__main__":
