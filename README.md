@@ -113,6 +113,21 @@ ncae decode photo.ncae -m checkpoints/conv_s4_c8.pt    # -> photo.png
 
 Training uses CUDA or Apple Silicon (MPS) when available.
 
+### Experiment tracking (MLflow)
+
+With `pip install -e ".[tracking]"`, every training run is logged to MLflow:
+parameters, per-epoch train/validation loss, PSNR and learning rate, plus the
+best checkpoint and loss history as artifacts. Runs go to a local SQLite store
+(`mlflow.db`, artifacts in `mlruns/`), one experiment per task
+(`autoencoder-emnist`, `autoencoder-images`).
+
+```bash
+mlflow ui --backend-store-uri sqlite:///mlflow.db   # then open http://127.0.0.1:5000
+```
+
+Use `--experiment NAME` or `--tracking-uri URI` to log elsewhere (for example a
+shared MLflow server), or `--no-mlflow` to turn tracking off.
+
 ## History
 
 [`legacy-keras-emnist/`](legacy-keras-emnist/README.md) holds the original 2023 project (DataCompressNet): Keras

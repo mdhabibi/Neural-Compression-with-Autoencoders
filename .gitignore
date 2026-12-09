@@ -8,3 +8,6 @@ results/
 *.scz
 .DS_Store
 logs/
+mlruns/
+mlartifacts/
+mlflow.db

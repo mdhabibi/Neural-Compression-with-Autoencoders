@@ -11,10 +11,12 @@ from torch.utils.data import DataLoader, Dataset
 from .data import ImagePatches, emnist
 from .metrics import psnr
 from .models import ConvAutoencoder, EMNISTAutoencoder
+from .tracking import Tracker
 
 
 def fit(model: torch.nn.Module, train: Dataset, val: Dataset, epochs: int, batch: int,
-        lr: float, out: Path, patience: int = 3, device: str = "cpu") -> dict:
+        lr: float, out: Path, patience: int = 3, device: str = "cpu",
+        tracker: Tracker | None = None) -> dict:
     model.to(device)
     opt = torch.optim.Adam(model.parameters(), lr=lr)
     sched = torch.optim.lr_scheduler.ReduceLROnPlateau(opt, factor=0.5, patience=1)
@@ -44,6 +46,9 @@ def fit(model: torch.nn.Module, train: Dataset, val: Dataset, epochs: int, batch
         row = {"epoch": epoch, "train_loss": tot / n, "val_loss": vtot / vn, "val_psnr": vp / vn}
         history.append(row)
         print(json.dumps(row), flush=True)
+        if tracker:
+            tracker.metrics({k: v for k, v in row.items() if k != "epoch"} |
+                            {"lr": opt.param_groups[0]["lr"]}, step=epoch)
         sched.step(row["val_loss"])
         if row["val_loss"] < best:
             best, bad = row["val_loss"], 0
@@ -53,7 +58,12 @@ def fit(model: torch.nn.Module, train: Dataset, val: Dataset, epochs: int, batch
             bad += 1
             if bad >= patience:
                 break
-    out.with_suffix(".history.json").write_text(json.dumps(history, indent=2))
+    hist = out.with_suffix(".history.json")
+    hist.write_text(json.dumps(history, indent=2))
+    if tracker:
+        tracker.metrics({"best_val_loss": best}, step=len(history))
+        tracker.artifact(out)
+        tracker.artifact(hist)
     return {"best_val_loss": best, "epochs": len(history)}
 
 
@@ -78,16 +88,24 @@ def main() -> None:
     h.add_argument("--lr", type=float, default=1e-3)
     for s in (e, h):
         s.add_argument("--out", type=Path)
+        s.add_argument("--patience", type=int, default=3)
+        s.add_argument("--no-mlflow", action="store_true", help="disable MLflow tracking")
+        s.add_argument("--experiment", default=None, help="MLflow experiment name")
+        s.add_argument("--tracking-uri", default=None, help="default: sqlite:///mlflow.db")
     a = p.parse_args()
     dev = ("cuda" if torch.cuda.is_available()
            else "mps" if torch.backends.mps.is_available() else "cpu")
     print(f"device: {dev}", flush=True)
+    tracker = Tracker(not a.no_mlflow, a.experiment or f"autoencoder-{a.task}", a.tracking_uri)
+    params = {k: v for k, v in vars(a).items()
+              if k not in {"no_mlflow", "experiment", "tracking_uri"}} | {"device": dev}
     if a.task == "emnist":
         model = EMNISTAutoencoder(a.variant)
         model.config = {"kind": "emnist", "variant": a.variant}
         out = a.out or Path(f"checkpoints/emnist_model{a.variant:02d}.pt")
-        fit(model, emnist(a.root, train=True), emnist(a.root, train=False),
-            a.epochs, a.batch, a.lr, out, device=dev)
+        with tracker.run(f"model{a.variant:02d}", params):
+            fit(model, emnist(a.root, train=True), emnist(a.root, train=False),
+                a.epochs, a.batch, a.lr, out, a.patience, dev, tracker)
     else:
         files = sorted(x for x in Path(a.folder).iterdir() if x.suffix.lower() == ".png")
         cut = max(1, len(files) // 10)
@@ -96,7 +114,9 @@ def main() -> None:
         model = ConvAutoencoder(latent_channels=a.latent_channels, stages=a.stages)
         model.config = {"kind": "conv", "latent_channels": a.latent_channels, "stages": a.stages}
         out = a.out or Path(f"checkpoints/conv_s{a.stages}_c{a.latent_channels}.pt")
-        fit(model, train, val, a.epochs, a.batch, a.lr, out, device=dev)
+        with tracker.run(f"conv_s{a.stages}_c{a.latent_channels}",
+                         params | {"compression_ratio": model.compression_ratio()}):
+            fit(model, train, val, a.epochs, a.batch, a.lr, out, a.patience, dev, tracker)
 
 
 if __name__ == "__main__":

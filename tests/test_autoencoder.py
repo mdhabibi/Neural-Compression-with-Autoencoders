@@ -34,3 +34,30 @@ def test_metrics_identity():
     x = torch.rand(2, 3, 32, 32)
     assert torch.allclose(ssim(x, x), torch.ones(2), atol=1e-5)
     assert (psnr(x, x) > 100).all()
+
+
+def test_training_logs_to_mlflow(tmp_path):
+    mlflow = pytest.importorskip("mlflow")
+    from torch.utils.data import TensorDataset
+
+    from neural_compression.tracking import Tracker
+    from neural_compression.train import fit
+
+    uri = f"sqlite:///{tmp_path / 'mlflow.db'}"
+    mlflow.set_tracking_uri(uri)
+    tracker = Tracker(True, "test", uri)
+    data = TensorDataset(torch.rand(16, 1, 28, 28))
+    with tracker.run("smoke", {"lr": 1e-3}):
+        fit(EMNISTAutoencoder(1), data, data, 2, 8, 1e-3, tmp_path / "m.pt", tracker=tracker)
+    runs = mlflow.search_runs(experiment_names=["test"])
+    assert len(runs) == 1 and "metrics.val_psnr" in runs.columns
+    assert runs["params.lr"].iloc[0] == "0.001"
+
+
+def test_tracker_disabled_is_noop(tmp_path):
+    from neural_compression.tracking import Tracker
+
+    t = Tracker(False, "x")
+    with t.run("r", {"a": 1}):
+        t.metrics({"m": 1.0}, step=1)
+        t.artifact(tmp_path / "missing")
