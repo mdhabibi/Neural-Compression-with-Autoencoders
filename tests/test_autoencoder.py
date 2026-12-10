@@ -70,9 +70,9 @@ def test_compare_against_jpeg(tmp_path):
     m = ConvAutoencoder(latent_channels=4, stages=3, width=16).eval()
     arr = (torch.rand(96, 80, 3) * 255).byte().numpy()
     Image.fromarray(arr).save(tmp_path / "x.png")
-    r = compare(m, tmp_path / "x.png", crop=32, save_dir=tmp_path / "out")
-    assert r["jpeg"]["bytes"] > 0 and r["autoencoder"]["bytes"] > 0
-    assert (tmp_path / "out" / "x_orig_ae_jpeg.png").exists()
+    r = compare(m, tmp_path / "x.png", crop=32, save_dir=tmp_path / "out", codecs=["jpeg", "webp"])
+    assert r["jpeg"]["bytes"] > 0 and r["webp"]["bytes"] > 0 and r["autoencoder"]["bytes"] > 0
+    assert (tmp_path / "out" / "x_orig_ae_jpeg_webp.png").exists()
 
 
 def test_fixed_validation_patches_are_stable(tmp_path):
