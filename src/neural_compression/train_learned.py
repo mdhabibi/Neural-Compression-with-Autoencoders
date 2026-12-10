@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import time
 from pathlib import Path
 
 import torch
@@ -32,6 +33,7 @@ def fit_learned(model, train, val, lmbda: float, epochs: int, batch: int, lr: fl
     tl = DataLoader(train, batch_size=batch, shuffle=True)
     vl = DataLoader(val, batch_size=batch)
     history, best, bad = [], float("inf"), 0
+    t0 = time.time()
     for epoch in range(1, epochs + 1):
         model.train()
         sums = {"loss": 0.0, "bpp": 0.0, "mse": 0.0}
@@ -66,6 +68,10 @@ def fit_learned(model, train, val, lmbda: float, epochs: int, batch: int, lr: fl
                "aux_loss": model.aux_loss().item()}
         history.append(row)
         print(json.dumps(row), flush=True)
+        if epoch == 1:
+            per = time.time() - t0
+            print(f"~{per / 60:.1f} min/epoch; at most {per * (epochs - 1) / 3600:.1f} h left "
+                  f"(early stopping after {patience} epochs without improvement)", flush=True)
         if tracker:
             tracker.metrics({k: x for k, x in row.items() if k != "epoch"} |
                             {"lr": opt.param_groups[0]["lr"]}, step=epoch)

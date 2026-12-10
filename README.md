@@ -100,8 +100,30 @@ ncae-compare data/DIV2K_valid_HR --held-out 0.2 -m checkpoints/mbt2018-mean_q3.p
 ncae-compare data/DIV2K_valid_HR --held-out 0.2 --pretrained mbt2018-mean:3
 ```
 
-The pretrained reference models were trained on a much larger dataset (Vimeo-90K)
-than the 80 DIV2K photos used here, so they are an upper bound for this setup.
+### v2 results
+
+Same 20 held-out DIV2K photos as v1; every codec set to the highest quality that
+fits in the learned codec's file size (about 0.18-0.2 bits per pixel, roughly
+120x smaller than raw):
+
+| | Training data | bits/pixel | PSNR | SSIM |
+|---|---|---|---|---|
+| v1 autoencoder | 80 DIV2K photos | 0.186 | 25.8 dB | 0.720 |
+| **v2, mbt2018-mean q2 (this repo)** | 80 DIV2K photos | 0.196 | 29.8 dB | 0.839 |
+| CompressAI pretrained mbt2018-mean q2 | Vimeo-90K | 0.177 | 30.3 dB | 0.847 |
+| AVIF | | 0.171-0.188 | 29.3-29.7 dB | 0.84-0.85 |
+| WebP | | 0.172-0.188 | 27.9-28.3 dB | 0.78-0.80 |
+| JPEG | | 0.185-0.193 | 22.6-23.1 dB | 0.62-0.64 |
+
+Codec ranges come from the two comparison runs (each run matches the codecs to
+that model's file sizes).
+
+- v2 improves on v1 by 4.0 dB PSNR at about the same size.
+- v2 is on par with AVIF (+0.05 dB PSNR, -0.01 SSIM, about 4% more bits) and
+  clearly ahead of WebP and JPEG.
+- The same architecture trained on a large dataset beats AVIF by about 1 dB.
+  The remaining gap to it is training data and training time, not design:
+  v2 was trained on 80 photos for 100 epochs on a laptop (Apple M-series GPU).
 
 ## Usage
 
