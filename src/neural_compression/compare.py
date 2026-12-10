@@ -26,12 +26,13 @@ def _to_pil(t: torch.Tensor) -> Image.Image:
 
 
 CODECS = {"jpeg": "JPEG", "webp": "WEBP", "avif": "AVIF"}
+_FEATURE = {"jpeg": "jpg", "webp": "webp", "avif": "avif"}  # Pillow's feature names
 
 
 def available_codecs() -> list[str]:
     from PIL import features
 
-    return [c for c in CODECS if features.check(c)]
+    return [c for c in CODECS if features.check(_FEATURE[c])]
 
 
 def _save(img: Image.Image, fmt: str, q: int) -> bytes:
