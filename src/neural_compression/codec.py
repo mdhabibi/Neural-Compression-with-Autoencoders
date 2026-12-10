@@ -25,15 +25,30 @@ def load_model(path: str | Path) -> torch.nn.Module:
     ckpt = torch.load(path, map_location="cpu")
     cfg = dict(ckpt["config"])
     kind = cfg.pop("kind")
+    if kind == "learned":
+        from .learned import build_model
+
+        model = build_model(cfg["arch"], cfg["N"], cfg["M"])
+        model.load_state_dict(ckpt["state_dict"])
+        model.update(force=True)
+        return model.eval()
     model = EMNISTAutoencoder(**cfg) if kind == "emnist" else ConvAutoencoder(**cfg)
     model.load_state_dict(ckpt["state_dict"])
     model.config = ckpt["config"]
     return model.eval()
 
 
+def _is_learned(model) -> bool:
+    return getattr(model, "config", {}).get("kind") == "learned"
+
+
 @torch.no_grad()
-def encode(model: ConvAutoencoder, img: torch.Tensor) -> bytes:
+def encode(model, img: torch.Tensor) -> bytes:
     """img: (C, H, W) in [0, 1]. Pads to a multiple of the model's factor."""
+    if _is_learned(model):
+        from . import learned
+
+        return learned.encode(model, img)
     _, h, w = img.shape
     f = model.factor
     x = F.pad(img[None], (0, (-w) % f, 0, (-h) % f), mode="replicate")
@@ -44,7 +59,11 @@ def encode(model: ConvAutoencoder, img: torch.Tensor) -> bytes:
 
 
 @torch.no_grad()
-def decode(model: ConvAutoencoder, blob: bytes) -> torch.Tensor:
+def decode(model, blob: bytes) -> torch.Tensor:
+    if _is_learned(model):
+        from . import learned
+
+        return learned.decode(model, blob)
     if blob[:4] != MAGIC:
         raise ValueError("not an NCAE stream")
     (n,) = struct.unpack_from("<I", blob, 4)

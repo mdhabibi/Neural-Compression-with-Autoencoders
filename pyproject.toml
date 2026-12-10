@@ -9,7 +9,7 @@ description = "Convolutional autoencoders for image compression, in PyTorch"
 readme = "README.md"
 requires-python = ">=3.10"
 license = {text = "MIT"}
-dependencies = ["numpy", "torch>=2.0", "pillow"]
+dependencies = ["numpy", "torch>=2.0", "pillow", "compressai>=1.2"]
 
 [project.optional-dependencies]
 tracking = ["mlflow>=2.10"]
@@ -18,6 +18,7 @@ dev = ["pytest"]
 [project.scripts]
 ncae = "neural_compression.codec:main"
 ncae-compare = "neural_compression.compare:main"
+ncae-train-learned = "neural_compression.train_learned:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

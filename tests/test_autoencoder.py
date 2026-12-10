@@ -1,3 +1,4 @@
+import json
 import pytest
 import torch
 
@@ -82,3 +83,38 @@ def test_fixed_validation_patches_are_stable(tmp_path):
     Image.fromarray((torch.rand(200, 200, 3) * 255).byte().numpy()).save(tmp_path / "a.png")
     ds = ImagePatches(tmp_path, patch=64, n_samples=5, fixed=True)
     assert torch.equal(ds[2][0], ds[2][0])
+
+
+@pytest.mark.parametrize("arch", ["bmshj2018-hyperprior", "mbt2018-mean"])
+def test_learned_codec_roundtrip_and_rate(arch, tmp_path):
+    pytest.importorskip("compressai")
+    from neural_compression.codec import decode as dec, encode as enc, load_model
+    from neural_compression.learned import build_model, rd_loss
+    from neural_compression.train_learned import _save
+
+    m = build_model(arch, N=16, M=24)
+    x = torch.rand(2, 3, 64, 64)
+    r = rd_loss(m(x), x, 0.0067)
+    assert r["bpp"] > 0 and torch.isfinite(r["loss"])
+    _save(m, tmp_path / "m.pt")
+    m2 = load_model(tmp_path / "m.pt")
+    img = torch.rand(3, 70, 90)
+    blob = enc(m2, img)
+    out = dec(m2, blob)
+    assert out.shape == img.shape
+    assert blob[:4] == b"NCL2" and len(blob) < img.numel()  # real compressed bitstream
+
+
+def test_learned_training_lowers_loss(tmp_path):
+    pytest.importorskip("compressai")
+    from torch.utils.data import TensorDataset
+
+    from neural_compression.learned import build_model
+    from neural_compression.train_learned import fit_learned
+
+    torch.manual_seed(0)
+    x = torch.rand(1, 3, 64, 64).repeat(8, 1, 1, 1)
+    m = build_model("mbt2018-mean", N=16, M=24)
+    fit_learned(m, TensorDataset(x), TensorDataset(x), 0.0067, 6, 8, 1e-3, tmp_path / "m.pt")
+    hist = json.loads((tmp_path / "m.history.json").read_text())
+    assert hist[-1]["train_loss"] < hist[0]["train_loss"]

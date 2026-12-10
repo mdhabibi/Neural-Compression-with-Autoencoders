@@ -93,13 +93,16 @@ def compare(model, path: Path, crop: int = 512, save_dir: Path | None = None,
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("images", type=Path, nargs="+", help="image files or one folder")
-    p.add_argument("-m", "--model", type=Path, required=True)
+    p.add_argument("-m", "--model", type=Path,
+                   help="v1 autoencoder or v2 learned-codec checkpoint")
     p.add_argument("--save-dir", type=Path, default=Path("results/compare"))
     p.add_argument("--out", type=Path, default=Path("results/compare.json"))
     p.add_argument("--held-out", type=float, default=None, metavar="FRACTION",
                    help="with a folder: only the first FRACTION of sorted files, i.e. the "
                         "images the training script held out (default split 0.2)")
     p.add_argument("--codecs", nargs="+", default=None, help="default: jpeg webp avif")
+    p.add_argument("--pretrained", default=None, metavar="ARCH:QUALITY",
+                   help="evaluate a CompressAI zoo model instead of -m, e.g. mbt2018-mean:3")
     a = p.parse_args()
     files = a.images
     if len(files) == 1 and files[0].is_dir():
@@ -108,7 +111,14 @@ def main() -> None:
             files = files[:max(1, int(len(files) * a.held_out))]
     codecs = a.codecs or available_codecs()
     print("codecs:", ", ".join(codecs))
-    model = load_model(a.model)
+    if not (a.model or a.pretrained):
+        p.error("give -m CHECKPOINT or --pretrained ARCH:QUALITY")
+    model = load_model(a.model) if a.model else None
+    if a.pretrained:
+        from .learned import load_pretrained
+
+        name, q = a.pretrained.rsplit(":", 1)
+        model = load_pretrained(name, int(q))
     rows = []
     for f in files:
         r = compare(model, f, save_dir=a.save_dir, codecs=codecs)

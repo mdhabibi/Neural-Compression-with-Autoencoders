@@ -68,6 +68,63 @@ is quantised to 8 bits and packed with zlib. Modern codecs, and modern learned
 codecs, optimise quality and bit count together with an entropy model. Making
 the autoencoder rate-aware is the next step (v2).
 
+## v2: rate-aware learned codec
+
+v1 is trained for reconstruction quality only, and its latent is packed with
+zlib, so it cannot control file size. v2 makes the autoencoder rate-aware:
+
+- **Quantisation-aware training**: additive uniform noise on the latent during
+  training, rounding at inference.
+- **Learned entropy model**: a hyper-network predicts the mean and scale of each
+  latent element (mean-scale hyperprior, Minnen et al. 2018), and the latent is
+  written as a real arithmetic-coded bitstream.
+- **Rate-distortion loss**: `lambda * 255^2 * MSE + bits_per_pixel`, with one
+  model per quality level (CompressAI's lambdas), giving a rate-distortion curve
+  rather than a single point.
+- **GDN** nonlinearities instead of ReLU, and no autoregressive context model,
+  so decoding is parallel and suitable for streaming.
+
+Architectures are the CompressAI reference implementations (`mbt2018-mean` by
+default; `bmshj2018-hyperprior` and `cheng2020-anchor` also available), so the
+models are comparable with the CompressAI model zoo and published results.
+
+```bash
+# train quality levels 1-4 (one model each), logged to MLflow experiment "learned-codec"
+ncae-train-learned --folder data/DIV2K_valid_HR --qualities 1 2 3 4
+
+# same encode/decode and benchmark commands as v1
+ncae encode photo.png -m checkpoints/mbt2018-mean_q3.pt
+ncae-compare data/DIV2K_valid_HR --held-out 0.2 -m checkpoints/mbt2018-mean_q3.pt
+
+# reference: the CompressAI pretrained model at the same quality
+ncae-compare data/DIV2K_valid_HR --held-out 0.2 --pretrained mbt2018-mean:3
+```
+
+### v2 results
+
+Same 20 held-out DIV2K photos as v1; every codec set to the highest quality that
+fits in the learned codec's file size (about 0.18-0.2 bits per pixel, roughly
+120x smaller than raw):
+
+| | Training data | bits/pixel | PSNR | SSIM |
+|---|---|---|---|---|
+| v1 autoencoder | 80 DIV2K photos | 0.186 | 25.8 dB | 0.720 |
+| **v2, mbt2018-mean q2 (this repo)** | 80 DIV2K photos | 0.196 | 29.8 dB | 0.839 |
+| CompressAI pretrained mbt2018-mean q2 | Vimeo-90K | 0.177 | 30.3 dB | 0.847 |
+| AVIF | | 0.171-0.188 | 29.3-29.7 dB | 0.84-0.85 |
+| WebP | | 0.172-0.188 | 27.9-28.3 dB | 0.78-0.80 |
+| JPEG | | 0.185-0.193 | 22.6-23.1 dB | 0.62-0.64 |
+
+Codec ranges come from the two comparison runs (each run matches the codecs to
+that model's file sizes).
+
+- v2 improves on v1 by 4.0 dB PSNR at about the same size.
+- v2 is on par with AVIF (+0.05 dB PSNR, -0.01 SSIM, about 4% more bits) and
+  clearly ahead of WebP and JPEG.
+- The same architecture trained on a large dataset beats AVIF by about 1 dB.
+  The remaining gap to it is training data and training time, not design:
+  v2 was trained on 80 photos for 100 epochs on a laptop (Apple M-series GPU).
+
 ## Usage
 
 ```bash
@@ -130,6 +187,7 @@ On macOS, port 5000 is taken by AirPlay Receiver, hence `--port 5001`. Use
 
 ```
 src/neural_compression/   models, data, training, codec, comparison, tracking
+                          learned.py / train_learned.py: v2 rate-aware codec
 tests/                    unit tests (pytest)
 legacy-keras-emnist/      the original 2023 Keras project, kept for reference
 ```
