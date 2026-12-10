@@ -1,149 +1,147 @@
-# sciencodec
+# Neural Compression with Autoencoders
 
-**Error-bounded learned compression for scientific floating-point data, in PyTorch.**
+Convolutional autoencoders that compress images into a small latent code and
+reconstruct them, implemented in PyTorch with MLflow experiment tracking.
 
-Simulations and detectors produce far more floating-point data than can be stored.
-Lossy compression helps only when scientists can trust it, so `sciencodec` pairs a
-learned codec with a hard guarantee: for any absolute bound `ε`,
+The project has two parts:
 
-```
-max |x − decompress(compress(x, ε))| ≤ ε
-```
+1. **EMNIST autoencoders**: a PyTorch port of the original DataCompressNet
+   models (2023, Keras), with the same four decoder variants.
+2. **High-resolution autoencoder**: the same design with a convolutional
+   bottleneck, so it works on photos of any size, plus tools to store and
+   stream images as latent codes and to benchmark them against JPEG, WebP and AVIF.
 
-The guarantee is enforced and tested, not hoped for.
+## Design
 
-## How it works
+- **Encoder**: strided `Conv2d` layers instead of max pooling, so the network
+  learns how to downsample and keeps more spatial detail.
+- **Decoder**: `ConvTranspose2d` layers instead of fixed upsampling, for
+  learnable upsampling and fewer artifacts.
+- **Output**: sigmoid, trained with MSE; evaluated with MSE, PSNR and SSIM.
 
-```
-x ──► normalise ──► analysis transform g_a ──► quantise ──► entropy code (hyperprior) ──┐
-                                                                                        │ bitstream
-x̂ ◄── synthesis transform g_s ◄── decode ◄───────────────────────────────────────────────┘
-r = x − x̂ ──► quantise with bin 2ε ──► zstd  (+ verbatim exceptions after float32 cast)
-```
+The EMNIST models compress a 28x28 image (784 values) to 32 numbers through a
+dense bottleneck. The four variants differ only in which decoder layer carries
+the stride-2 upsampling (model04: 1st, model03: 2nd, model01: 3rd, model02: 4th).
+Parameter counts match the original Keras models exactly (encoder 494,112,
+decoder 543,489).
 
-1. **Learned transform**: a single-channel scale-hyperprior model (Ballé et al., 2018)
-   built on [CompressAI](https://github.com/InterDigitalInc/CompressAI), trained on the
-   rate–distortion objective `λ·MSE + bits`.
-2. **Error-bound layer**: the residual between the data and the learned reconstruction
-   is quantised so every value lands within `ε`. Any value the float32 cast pushes over
-   the bound is stored exactly. The learned stage does the heavy lifting, and this
-   layer makes the result safe to use.
-3. **Benchmarks**: the same interface wraps SZ3, ZFP and zstd, so all methods are
-   compared on bits per value, PSNR and maximum error at identical bounds.
+The high-resolution model replaces the dense bottleneck, which ties a model to
+one input size, with a convolutional one: `stages` halvings of resolution and
+`latent_channels` code channels. The default (4 stages, 8 channels) turns a
+3-channel image into a code 48x smaller before entropy coding.
 
-## Install
+## Results
 
-```bash
-pip install -e ".[baselines,dev]"   # torch, compressai, zstandard, pysz, zfpy, pytest
-pytest
-```
+### EMNIST: original Keras models vs PyTorch port
+
+Best validation MSE over 15 epochs (EMNIST-Balanced test set, lower is better):
+
+| Model | Upsampling at | Keras (2023) | PyTorch |
+|---|---|---|---|
+| model01 | 3rd layer | 0.0040 | 0.0037 |
+| model02 | 4th layer | 0.0111 | 0.0042 |
+| model03 | 2nd layer | 0.0041 | **0.0036** |
+| model04 | 1st layer | 0.0053 | 0.0048 |
+
+Single runs per model, so differences of a few percent are within run-to-run
+noise. Model02's original score most likely came from a partially collapsed
+bottleneck (see *Training notes*); with a learning-rate warmup it performs like
+the others. Upsampling at the first decoder layer (model04) remains the weakest
+choice.
+
+### High-resolution photos: autoencoder vs standard codecs
+
+Trained on 80 DIV2K validation photos (2K resolution) and evaluated on the 20
+held out. Each codec is set to the highest quality that fits in the
+autoencoder's file size (about 70 kB, roughly 120x smaller than raw):
+
+| | bits/pixel | PSNR | SSIM |
+|---|---|---|---|
+| Autoencoder (v1) | 0.186 | 25.8 dB | 0.720 |
+| WebP | 0.195 | 28.6 dB | 0.798 |
+| AVIF | 0.178 | 29.8 dB | 0.841 |
+
+At the same size the autoencoder beats JPEG by about 2 dB PSNR (3 test images),
+but loses to WebP and AVIF on all 20 images. The reason is the training
+objective: the model is trained only for reconstruction quality, and its latent
+is quantised to 8 bits and packed with zlib. Modern codecs, and modern learned
+codecs, optimise quality and bit count together with an entropy model. Making
+the autoencoder rate-aware is the next step (v2).
 
 ## Usage
 
 ```bash
-# train (synthetic fields by default, or SDRBench raw files)
-python -m sciencodec.train --steps 1500 --out checkpoints/hyperprior.pt
-python -m sciencodec.train --data data/nyx/*.f32 --shape 512 512 512 --out checkpoints/nyx.pt
-
-# compress / decompress with a guaranteed bound (1e-3 of the value range)
-sciencodec compress field.npy -m checkpoints/hyperprior.pt -r 1e-3
-sciencodec decompress field.scz -m checkpoints/hyperprior.pt
-
-# rate–distortion benchmark against SZ3, ZFP, zstd
-python -m sciencodec.bench field.npy --model checkpoints/hyperprior.pt
+pip install -e ".[tracking,dev]"
+pytest
 ```
 
-```python
-from sciencodec import Codec
-codec = Codec.load("checkpoints/hyperprior.pt")
-blob = codec.compress(x, eps=1e-3)
-y = codec.decompress(blob)          # max|x - y| <= 1e-3
-```
-
-## Status
-
-Phase 1, the working pipeline, is done:
-
-- learned codec, error-bound layer, container format, CLI and benchmark
-- tests for round trips, non-aligned shapes, 3D volumes, heavy-tailed fields, and the bound itself
-
-The first comparison uses a 512×512 synthetic Gaussian random field (slope −3) and a
-model trained for 1,500 steps on CPU. It is a development check, not a result:
-
-| rel. bound | learned ratio | SZ3 ratio | ZFP ratio | zstd (lossless) |
-|---|---|---|---|---|
-| 1e-2 | 8.7 | 17.0 | 5.1 | 1.1 |
-| 1e-3 | 3.8 | 6.3 | 3.1 | 1.1 |
-| 1e-4 | 2.6 | 3.8 | 2.4 | 1.1 |
-
-At equal guaranteed error, the learned codec beats ZFP but loses to SZ3 by about 1.5–2×.
-The residual stage is the bottleneck: it currently codes integers with plain zstd,
-while SZ3 uses prediction plus Huffman coding.
-
-## Roadmap
-
-- [ ] Real data: SDRBench (NYX, Hurricane Isabel) and AstroCompress
-- [ ] Context-modelled residual coding, and training with λ matched to the target bound
-- [ ] 3D model for volumetric fields
-- [ ] Cross-platform determinism of the decoder, which the bound depends on
-- [ ] Web demo
-
-## Autoencoder image compression (`neural_compression`)
-
-A PyTorch port of the original DataCompressNet autoencoders, plus a
-high-resolution version for storing and streaming images as compact codes.
-
-- `EMNISTAutoencoder(variant=1..4)`: the original Keras models 01-04, layer for
-  layer (494,112 encoder / 543,489 decoder parameters, matching the Keras summaries).
-- `ConvAutoencoder`: the same design with a convolutional bottleneck, so it works
-  on images of any size. `stages` sets the downsampling (2^stages per side) and
-  `latent_channels` sets the code depth.
+### Train
 
 ```bash
-# original models on EMNIST (folder with emnist-balanced-*.gz)
-python -m neural_compression.train emnist --root data/emnist --variant 1
+# EMNIST (folder with the emnist-balanced-*.gz files)
+python -m neural_compression.train emnist --root data/gzip --variant 1
 
-# high-resolution model on a folder of PNGs (e.g. DIV2K)
-python -m neural_compression.train images --folder data/DIV2K_valid_HR --stages 4 --latent-channels 8
-
-# store / stream
-ncae encode photo.png -m checkpoints/conv_s4_c8.pt     # -> photo.ncae
-ncae decode photo.ncae -m checkpoints/conv_s4_c8.pt    # -> photo.png
+# High-resolution model (folder of PNGs, e.g. DIV2K)
+python -m neural_compression.train images --folder data/DIV2K_valid_HR
 ```
 
 Training uses CUDA or Apple Silicon (MPS) when available.
 
-### Is it better than JPEG?
-
-`ncae-compare` encodes each image with the model, then finds, for JPEG, WebP
-and AVIF, the highest quality that fits in the same number of bytes, and reports
-size, bits per pixel, PSNR and SSIM. It also saves a centre crop of
-original | autoencoder | codecs side by side.
+### Store and stream images
 
 ```bash
-# the 20% of DIV2K images the training script held out
+ncae encode photo.png  -m checkpoints/conv_s4_c8.pt   # -> photo.ncae
+ncae decode photo.ncae -m checkpoints/conv_s4_c8.pt   # -> photo.png
+```
+
+### Benchmark against JPEG, WebP and AVIF
+
+```bash
 ncae-compare data/DIV2K_valid_HR --held-out 0.2 -m checkpoints/conv_s4_c8.pt
 ```
 
+Writes `results/compare.json` and side-by-side crops
+(original | autoencoder | codecs) to `results/compare/`.
+
 ### Experiment tracking (MLflow)
 
-With `pip install -e ".[tracking]"`, every training run is logged to MLflow:
-parameters, per-epoch train/validation loss, PSNR and learning rate, plus the
-best checkpoint and loss history as artifacts. Runs go to a local SQLite store
-(`mlflow.db`, artifacts in `mlruns/`), one experiment per task
-(`autoencoder-emnist`, `autoencoder-images`).
+Every training run logs its parameters, per-epoch train/validation loss, PSNR
+and learning rate, plus the best checkpoint and loss history. Runs go to a local
+SQLite store (`mlflow.db`, artifacts in `mlruns/`).
 
 ```bash
-mlflow ui --backend-store-uri sqlite:///mlflow.db   # then open http://127.0.0.1:5000
+mlflow ui --backend-store-uri sqlite:///mlflow.db --port 5001   # http://127.0.0.1:5001
 ```
 
-Use `--experiment NAME` or `--tracking-uri URI` to log elsewhere (for example a
-shared MLflow server), or `--no-mlflow` to turn tracking off.
+On macOS, port 5000 is taken by AirPlay Receiver, hence `--port 5001`. Use
+`--experiment`, `--tracking-uri` or `--no-mlflow` to change where runs go.
 
-## History
+## Training notes
 
-[`legacy-keras-emnist/`](legacy-keras-emnist/README.md) holds the original 2023 project (DataCompressNet): Keras
-convolutional autoencoders on EMNIST. It is kept for reference.
+- **Bottleneck collapse.** The EMNIST models' `Dense(32) + ReLU` bottleneck can
+  die within the first ~100 steps at learning rate 1e-3: all 32 units output
+  zero and the model produces blank images. A 500-step linear learning-rate
+  warmup (`--warmup-steps`, on by default) prevents this.
+- **Initialisation** matches Keras defaults (Glorot-uniform weights, zero biases).
+- **Validation** for the high-resolution model uses fixed crops from held-out
+  photos, so scores are comparable across epochs.
+
+## Repository layout
+
+```
+src/neural_compression/   models, data, training, codec, comparison, tracking
+tests/                    unit tests (pytest)
+legacy-keras-emnist/      the original 2023 Keras project, kept for reference
+```
+
+The `sciencodec` branch holds a separate experiment on error-bounded
+compression of scientific simulation data.
+
+## Acknowledgments
+
+- Dr. Peter Steinbach (Helmholtz AI) for proposing the topic of data compression
+  with autoencoders.
+- EMNIST: Cohen et al., 2017. DIV2K: Agustsson and Timofte, 2017.
 
 ## License
 

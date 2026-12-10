@@ -3,21 +3,19 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "sciencodec"
-version = "0.1.0"
-description = "Error-bounded learned compression for scientific floating-point data"
+name = "neural-compression-autoencoders"
+version = "1.0.0"
+description = "Convolutional autoencoders for image compression, in PyTorch"
 readme = "README.md"
 requires-python = ">=3.10"
 license = {text = "MIT"}
-dependencies = ["numpy", "torch>=2.0", "pillow", "compressai>=1.2", "zstandard"]
+dependencies = ["numpy", "torch>=2.0", "pillow"]
 
 [project.optional-dependencies]
-baselines = ["pysz", "zfpy"]
 tracking = ["mlflow>=2.10"]
 dev = ["pytest"]
 
 [project.scripts]
-sciencodec = "sciencodec.cli:main"
 ncae = "neural_compression.codec:main"
 ncae-compare = "neural_compression.compare:main"
 
