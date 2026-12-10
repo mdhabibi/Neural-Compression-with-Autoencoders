@@ -68,6 +68,41 @@ is quantised to 8 bits and packed with zlib. Modern codecs, and modern learned
 codecs, optimise quality and bit count together with an entropy model. Making
 the autoencoder rate-aware is the next step (v2).
 
+## v2: rate-aware learned codec
+
+v1 is trained for reconstruction quality only, and its latent is packed with
+zlib, so it cannot control file size. v2 makes the autoencoder rate-aware:
+
+- **Quantisation-aware training**: additive uniform noise on the latent during
+  training, rounding at inference.
+- **Learned entropy model**: a hyper-network predicts the mean and scale of each
+  latent element (mean-scale hyperprior, Minnen et al. 2018), and the latent is
+  written as a real arithmetic-coded bitstream.
+- **Rate-distortion loss**: `lambda * 255^2 * MSE + bits_per_pixel`, with one
+  model per quality level (CompressAI's lambdas), giving a rate-distortion curve
+  rather than a single point.
+- **GDN** nonlinearities instead of ReLU, and no autoregressive context model,
+  so decoding is parallel and suitable for streaming.
+
+Architectures are the CompressAI reference implementations (`mbt2018-mean` by
+default; `bmshj2018-hyperprior` and `cheng2020-anchor` also available), so the
+models are comparable with the CompressAI model zoo and published results.
+
+```bash
+# train quality levels 1-4 (one model each), logged to MLflow experiment "learned-codec"
+ncae-train-learned --folder data/DIV2K_valid_HR --qualities 1 2 3 4
+
+# same encode/decode and benchmark commands as v1
+ncae encode photo.png -m checkpoints/mbt2018-mean_q3.pt
+ncae-compare data/DIV2K_valid_HR --held-out 0.2 -m checkpoints/mbt2018-mean_q3.pt
+
+# reference: the CompressAI pretrained model at the same quality
+ncae-compare data/DIV2K_valid_HR --held-out 0.2 --pretrained mbt2018-mean:3
+```
+
+The pretrained reference models were trained on a much larger dataset (Vimeo-90K)
+than the 80 DIV2K photos used here, so they are an upper bound for this setup.
+
 ## Usage
 
 ```bash
@@ -130,6 +165,7 @@ On macOS, port 5000 is taken by AirPlay Receiver, hence `--port 5001`. Use
 
 ```
 src/neural_compression/   models, data, training, codec, comparison, tracking
+                          learned.py / train_learned.py: v2 rate-aware codec
 tests/                    unit tests (pytest)
 legacy-keras-emnist/      the original 2023 Keras project, kept for reference
 ```
