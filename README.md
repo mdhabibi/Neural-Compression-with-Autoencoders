@@ -11,7 +11,11 @@ The project has two parts:
    bottleneck, so it works on photos of any size, plus tools to store and
    stream images as latent codes and to benchmark them against JPEG, WebP and AVIF.
 
+![Rate-distortion: v2 matches AVIF and clearly beats WebP and JPEG](docs/figures/rate_distortion.png)
+
 ## Design
+
+![v1 architectures](docs/figures/architecture_v1.png)
 
 - **Encoder**: strided `Conv2d` layers instead of max pooling, so the network
   learns how to downsample and keeps more spatial detail.
@@ -33,6 +37,8 @@ one input size, with a convolutional one: `stages` halvings of resolution and
 ## Results
 
 ### EMNIST: original Keras models vs PyTorch port
+
+![EMNIST results and the bottleneck collapse fixed by warmup](docs/figures/emnist_results.png)
 
 Best validation MSE over 15 epochs (EMNIST-Balanced test set, lower is better):
 
@@ -70,6 +76,8 @@ the autoencoder rate-aware is the next step (v2).
 
 ## v2: rate-aware learned codec
 
+![v2 architecture: mean-scale hyperprior](docs/figures/architecture_v2.png)
+
 v1 is trained for reconstruction quality only, and its latent is packed with
 zlib, so it cannot control file size. v2 makes the autoencoder rate-aware:
 
@@ -101,6 +109,10 @@ ncae-compare data/DIV2K_valid_HR --held-out 0.2 --pretrained mbt2018-mean:3
 ```
 
 ### v2 results
+
+![Visual comparison at equal file size](docs/figures/visual_comparison.png)
+
+![v2 training curves](docs/figures/training_curves.png)
 
 Same 20 held-out DIV2K photos as v1. In each comparison every codec is set to
 the highest quality that fits in the learned codec's file size, so rows within a
@@ -196,12 +208,24 @@ On macOS, port 5000 is taken by AirPlay Receiver, hence `--port 5001`. Use
 - **Validation** for the high-resolution model uses fixed crops from held-out
   photos, so scores are comparable across epochs.
 
+## Figures
+
+All figures are generated from measured results in `docs/results.json` and the
+crops written by `ncae-compare`:
+
+```bash
+pip install -e ".[docs]"
+python scripts/make_figures.py
+```
+
 ## Repository layout
 
 ```
 src/neural_compression/   models, data, training, codec, comparison, tracking
                           learned.py / train_learned.py: v2 rate-aware codec
 tests/                    unit tests (pytest)
+scripts/make_figures.py   README figures from docs/results.json
+docs/                     figures and the measured results they are drawn from
 legacy-keras-emnist/      the original 2023 Keras project, kept for reference
 ```
 
