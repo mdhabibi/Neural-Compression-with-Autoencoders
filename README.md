@@ -150,6 +150,29 @@ pixel, about 1 dB above AVIF at equal size (29.3 dB, 0.171 bits per pixel).
   trained on 80 photos for 100 epochs per quality level on a laptop (Apple
   M-series GPU, about 8 hours per level).
 
+## Experimental: lossless compression of X-ray detector frames
+
+Single-particle diffraction frames from X-ray free-electron lasers are sparse
+photon counts: in the CXIDB entry 156 data (PR772 virus, LCLS, pnCCD detector,
+4 x 512 x 512 pixels) over 99% of pixels are 0 and a frame holds about 8,000
+photons. Lossy image codecs are the wrong tool here: they can only save bits by
+moving or dropping photons, which are the measurement.
+
+`neural_compression.photon` is a **lossless** coder that uses physics instead:
+a model of where photons land (the mean pattern of calibration frames) gives
+every pixel a Poisson photon rate, and the frame is arithmetic-coded under that
+model. Decoding is bit-exact.
+
+| Held-out frames | Model fitted on | bits/pixel | vs zstd-19 (sparse) |
+|---|---|---|---|
+| amo11416, 102 frames | same run | 0.0430 | **27% smaller** (zstd: 0.0590) |
+| amo87215, 100 frames | first half of the same run | 0.0646 | **21% smaller** (zstd: 0.0816) |
+| amo87215, 100 frames | a different experiment | 0.0961 | 18% larger |
+
+Model size (about 180 kB per run) is included. The model must be calibrated on
+the run it compresses: a pattern from another experiment is worse than zstd.
+Throughput is about 50 MB/s per core in this unoptimised Python version.
+
 ## Usage
 
 ```bash

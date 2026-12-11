@@ -118,3 +118,22 @@ def test_learned_training_lowers_loss(tmp_path):
     fit_learned(m, TensorDataset(x), TensorDataset(x), 0.0067, 6, 8, 1e-3, tmp_path / "m.pt")
     hist = json.loads((tmp_path / "m.history.json").read_text())
     assert hist[-1]["train_loss"] < hist[0]["train_loss"]
+
+
+def test_photon_coder_is_lossless_and_beats_flat_model():
+    pytest.importorskip("constriction")
+    import numpy as np
+
+    from neural_compression.photon import decode, encode, fit_model, pack_model, unpack_model
+
+    rng = np.random.default_rng(0)
+    yy, xx = np.mgrid[:64, :64]
+    r = np.hypot(yy - 32, xx - 32)
+    rate = 0.02 * (1 + np.cos(r / 2) ** 2) / (1 + r / 8)          # ring-like photon pattern
+    frames = rng.poisson(rate * 40, size=(60, 64, 64)).astype(np.uint16)
+    frames[0, 5, 5] = 900                                          # escape path
+    p = unpack_model(pack_model(fit_model(frames[10:])))
+    flat = np.full_like(p, 1 / p.size)
+    for x in frames[:10]:
+        assert np.array_equal(decode(encode(x, p), p), x)
+    assert sum(len(encode(x, p)) for x in frames[:10]) < sum(len(encode(x, flat)) for x in frames[:10])
